@@ -1,102 +1,70 @@
+# 互联网广告 A/B Testing 决策系统与全链路稳健性评估
 
-# 📈 数字广告营销活动 A/B Testing 数据分析与决策系统
-
-[![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org/)
-[![Data-Analysis](https://img.shields.io/badge/Pipeline-A/B%20Testing-orange.svg)]()
-[![License](https://img.shields.io/badge/License-MIT-green.svg)]()
-
-## 📌 项目背景与核心价值
-在互联网流量红利见顶的时代，精准营销与广告策略优化是提升平台营收的核心引擎。本项目基于真实的互联网数字广告投放数据（包含 58.8 万条用户行为样本），旨在通过严谨的 A/B 测试（A/B Testing）框架，评估新型广告策略对用户购买转化率（Conversion Rate）的实际影响。
-
-亮点：
-* 流量审计：主动引入 SRM（Sample Ratio Mismatch，样本比例错配）检验，排除分流系统 Bug。
-* 统计学方法优化：针对离散型布尔值变量，舍弃不够严谨的 T 检验，采用卡方独立性检验（Chi-Square Test）进行显著性推断。
-* 多维业务下钻：突破“实验是否显著”的单一结论，从投放时间（星期/小时）与广告暴露频次（Total Ads）维度进行多维下钻分析，挖掘黄金投放期。
+## 📌 项目背景与业务目标
+在互联网广告投放场景中，评估新广告策略（Ad）对比公共服务广告（PSA）的真实转化率（CR）净增长，是优化广告预算分配、提升 ROI 的核心手段。
+本项目基于 **58 万级** 实际投放数据，构建了一套涵盖**实验前置功效分析、分流安全校验、多重检验校正及非参数 Bootstrap 模拟**的完整 A/B 测试全链路评估系统。项目不仅量化了全局核心指标的提升，更深入挖掘了周几/小时维度的黄金投放时段，有效防范了工业级数据中的样本不平衡与假阳性风险。
 
 ---
 
-## 📊 数据集结构概览 (Data Audit)
-项目基于 `marketing_AB.csv` 数据集，包含 **588,101** 条无缺失值的真实样本：
-
-| 字段名称 (Column) | 数据类型 (Dtype) | 业务含义 (Description) |
-| :--- | :--- | :--- |
-| `test group` | `str` | 实验分组：`ad` (广告组，实验组) / `psa` (公共服务宣导，对照组) |
-| `converted` | `bool` -> `int` | 是否转化：`True (1)` 代表购买，`False (0)` 代表未购买 |
-| `total ads` | `int` | 该用户看过该广告的总次数（暴露频次） |
-| `most ads day` | `str` | 该用户看过广告次数最多的一周内某天（星期几） |
-| `most ads hour` | `int` | 该用户看过广告次数最多的一天内某小时（0-23时） |
+## 🛠️ 技术栈与核心工具
+* **数据处理与矩阵分析**：`Pandas`, `NumPy`
+* **统计推断与假设检验**：`Statsmodels` (Power Analysis, Z-Test, Multipletests), `SciPy` (Chi-Square)
+* **机器学习与统计建模**：`Statsmodels.formula.api` (Logit Regression)
+* **数据可视化**：`Seaborn`, `Matplotlib` (高阶精修矩阵热力图、子图排版)
 
 ---
 
-## 🛠️ A/B 测试分析流水线 (Pipeline)
+## 🚀 核心分析链路与架构
 
-### 第一阶段：数据清洗与类型转换
-1. **特征剪裁**：移除与实验无关的无效特征（如递增索引与用户 ID）。
-2. **类型优化**：将标签列 `converted` 从 `bool` 转换为 `int64`（0/1），便于计算平均值与矩阵运营。
+项目严格遵循科学 A/B 测试的标准工程流程，核心模块如下：
 
-### 第二阶段：核心流量审计 (SRM 检查)
-在真实工业界中，分流系统的 Bug 会直接导致实验数据失效。该实验官方理论分流比例为 **96% (ad) : 4% (psa)**。
-* **方法**：采用卡方拟合优度检验（`scipy.stats.chisquare`）验证实际样本量分布。
-* **结论**：未检测到 SRM 错配（P > 0.05），证明分流引擎运行完好，实验数据具备高可信度**。
+### 1. 实验前置功效分析 (Power Analysis)
+* **核心逻辑**：为避免实验过早停止（Peeking Problem）导致统计功效不足，在分析前调用 `NormalIndPower`。
+* **参数设定**：设定 $\alpha=0.05$（一类错误率限制在 5%），$Power=0.8$（保证 80% 的概率捕捉到真实提升）。
+* **输出**：精确计算出当前效应量（Effect Size）下所需的**最小样本量边界**（122,818人/组），作为评估实验是否具备说服力的基准。
 
-### 第三阶段：转化率推断性统计检验
-* **方法**：由于转化结果为二分类离散变量，构建了 2 \times 2 列联表，采用卡方独立性检验（Chi-Square Contingency Test）代替常规 T 检验。
-* **实验结果**：
-  * 广告组 (ad) 转化率显著高于 PSA 对照组，相对提升度（Relative Lift）明显。
-  * 卡方检验 $P \text{-value} < 0.05$（实际趋近于 0），拒绝原假设，广告策略带来了显著的购买拉动效应。
+### 2. 流量健康度与分流均匀性校验 (SRM / AA 基线检查)
+* **核心逻辑**：利用 **卡方独立性检验（Chi-Square Test of Independence）** 评估实验组与控制组在时间维度（`most_ads_day` / `most_ads_hour`）上的流量分布是否相互独立。
+* **大样本偏误应对**：针对 58 万级大数据导致卡方检验极度敏感（$p \to 0$ 频繁报警）的特点，进一步计算**实际效应量（Effect Size）**与相对比例偏误（最大误差 < 2.6%），证实分流器未发生实质性的选择偏误（Selection Bias），基线数据健康。
 
-### 第四阶段：多维业务下钻 (ANOVA 多组均值检验)
-为了进一步提升预算投放效率，本项目对非实验变量进行了 **单因素方差分析 (ANOVA)**：
-1. 黄金投放日 (Most Ads Day)：不同星期之间的转化率存在显著差异 ($P < 0.05$)。周五表现最为强劲，是营销预算的核心倾斜对象。
-2. 黄金投放时段 (Most Ads Hour)：24小时的转化率具备显著统计学差异 ($P < 0.05$)。高峰期集中在白天 10:00 - 15:00，深夜与凌晨转化效率极低。
-3. **边际效益递减与广告疲劳 (Total Ads Binned)：将看广告次数进行分箱（`0-1`, `2-5`, `6-10`, `11-20`, `21-30`...）并跑 ANOVA 检验：
-   * 关键洞察：用户转化率随着广告暴露次数的增加而上升，但当暴露次数超过特定阈值后，转化率增速趋缓，出现**广告疲劳（Ad Fatigue）**与边际效益递减现象。
+### 3. 全局核心效果评估 (Proportions Z-Test)
+* **核心逻辑**：调用 `proportions_ztest` 对全局转化率（Conversion Rate）进行双样本比例 Z 检验。
+* **决策防御**：同步计算两组转化率差值的 **95% 置信区间（Confidence Interval）**。通过确认置信区间完全不跨 0（皆为正数），量化新广告策略带来的确定性净增长。
 
----
+### 4. 精细化精准运营与多重检验校正 (Multiple Comparisons Correction)
+* **核心逻辑**：将数据拆解至 24 个小时维度进行分时段探索性分析（EDA）。
+* **防范假阳性**：连续 24 次检验会导致全局一类错误率（False Positive）飙升。项目引入 **Holm-Bonferroni / Bonferroni 修正算法（`multipletests`）**，严格收紧各时段的 P 值阈值，精准筛选出排除随机噪点后的「真·黄金投放时段」。
 
-## 📈 核心可视化成果
-项目中包含了多个核心可视化图表（存储于 `notebooks/` 内）：
-* **广告暴露次数与转化率折线图**：清晰展现转化率的上升曲线与饱和转折点。
-* **一周/24小时转化率分布柱状图**：直观定位高价值与低价值的营销时段。
+### 5. 极端不平衡样本兜底建模 (Logit Regression + Bootstrap)
+* **工业痛点应对**：面对控制组与实验组高达 **1:24 的极端流量倾斜**、且控制组样本量低于功效分析预期的痛点，引进非参数统计方法。
+* **稳健性校验**：构建 **500 次 Bootstrap 模拟重采样** 机制，每次循环拟合一个**逻辑回归模型（Logit）**，逆向推导出 24 小时预测转化率的经验置信区间。该方法不依赖传统正态分布假设，为最终实验结论提供了二次防御验证。
 
 ---
 
-## 💡 数据驱动的商业决策建议 (Actionable Insights)
-
-1. **全面推行新广告策略**：鉴于卡方检验极为显著，建议立刻结束实验，将全量（100%）流量切换为新型广告策略。
-2. 精準时段预算动态调整（Time-based Bidding）：
-   * 提高周五以及每日 **10:00 - 15:00** 之间的竞价预算（Bid Shifting），最大化捕捉高转化流量。
-   * 收紧或暂停凌晨 0:00 - 6:00 的预算投放，避免无效曝光。
-3. **引入频次控制（Frequency Capping）**：基于总暴露次数的分箱分析，建议对单一用户设定广告展示上限（例如每人每天不超过 20 次），防止用户产生视觉疲劳，同时优化广告主的 ROI。
+## 📈 核心发现与业务价值
+1. **全局效益显著**：新广告策略（Ad）对比控制组（PSA）在转化率上实现了统计学与业务维度的双重显著提升。
+2. **黄金时段定位**：通过精修的时间矩阵热力图（Heatmap）与多重检验校正，成功锁定了每周的转化高峰期。
+3. **预算熔断建议**：精确识别出转化率极低且不显著的凌晨非黄金时段，为运营团队提供了「分时段自动熔断出价」的优化策略，预计可节省无效预算浪费。
 
 ---
 
-## 🚀 项目结构
-```text
-├── data/
-│   └── raw/
-│       └── marketing_AB.csv         # 原始数据集 (58.8万行)
-├── notebooks/
-│   └── ab_test_analysis.ipynb       # 完整的数据清洗、统计检验、下钻分析 Notebook
-└── README.md                        # 项目说明文档
-
-```
-
-## 🛠_ 环境配置与运行指引
-
-1. 克隆本仓库：
+## 📁 文件结构
 ```bash
-git clone [https://github.com/yourusername/ab-test-analytics.git](https://github.com/yourusername/ab-test-analytics.git)
-cd ab-test-analytics
+├── ab_test_analysis2.ipynb   # A/B 测试分析核心 Jupyter Notebook
+└── README.md                 # 项目说明文件（本文件）
 
 ```
 
+---
 
-2. 安装核心依赖库：
+## 💻 如何运行本项目
+
+1. 克隆或下载本项目仓库文件。
+2. 确保本地环境已安装所需的数据科学库：
 ```bash
-pip install pandas numpy scipy matplotlib seaborn
+pip install numpy pandas matplotlib seaborn statsmodels scipy
 
 ```
 
 
-3. 打开 VS Code 或 Jupyter Notebook 运行 `notebooks/ab_test_analysis.ipynb`。
+3. 打开 Jupyter Notebook 并运行 `ab_test_analysis2.ipynb` 即可重现完整的分析链路与高阶可视化图表。
